@@ -140,7 +140,7 @@ const MUSIC = [
 
 /* ---------------- 状态 ---------------- */
 const KEY = 'xinyu.state.v1';
-let S = { onboarded: false, name: '', avatar: '🌱', records: [], care: { days: {}, sessions: [] }, settings: { remindOn: false, remindAt: '21:00' }, lastNotifyDay: '', demo: false };
+let S = { onboarded: false, name: '', avatar: '🌱', records: [], diary: [], care: { days: {}, sessions: [] }, settings: { remindOn: false, remindAt: '21:00' }, lastNotifyDay: '', demo: false };
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) { /* ignore */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
 
@@ -371,6 +371,24 @@ function seedDemo() {
     });
   }
   S.records.sort((a, b) => a.ts - b.ts);
+  // 示例日记
+  S.diary = [
+    {
+      id: 'demo-d1', ts: addDays(t, -1).getTime() + 21.5 * 36e5, weather: '🌧️', mood: 'anxious',
+      title: '下雨的晚上',
+      content: '实习回来已经十点了。路上买了杯热豆浆，站在宿舍楼下看了一会儿雨，忽然觉得这样也挺好。明天把没做完的事一件件做完就好。',
+    },
+    {
+      id: 'demo-d2', ts: addDays(t, -3).getTime() + 22.2 * 36e5, weather: '☀️', mood: 'calm',
+      title: '去图书馆的路上',
+      content: '今天没有课，一个人去图书馆坐了一下午。窗外有风，树叶一直在动。很久没有这样安静地和自己待一会儿了。',
+    },
+    {
+      id: 'demo-d3', ts: addDays(t, -6).getTime() + 20.6 * 36e5, weather: '🌤️', mood: 'happy',
+      title: '和朋友吃了火锅',
+      content: '和好久没见的朋友吃了顿火锅，聊到店打烊。原来大家都一样，一边焦虑一边往前走。被理解的感觉真好。',
+    },
+  ];
   S.demo = true;
   save();
 }
@@ -467,6 +485,30 @@ function vHome() {
 
   const teaser = insightsFor(S.records)[3] || insightsFor(S.records)[0];
 
+  const lastD = diarySorted()[0];
+  const diaryCard = `
+    <div class="card">
+      <div class="card-title">
+        <h3>日记本</h3>
+        ${S.diary.length ? `<span class="badge" style="background:var(--blue-soft);color:var(--blue)">${S.diary.length} 篇</span>` : ''}
+      </div>
+      ${lastD ? `
+      <div class="d-entry" data-diary="${lastD.id}" style="box-shadow:none;background:transparent;padding:0;border:none" role="button">
+        <div class="d-date"><b>${diaryDateLabel(lastD.ts)}</b><span>${lastD.weather}</span></div>
+        <div class="d-body">
+          <h4>${esc(lastD.title || '无题')}</h4>
+          <p>${esc(lastD.content.length > 60 ? lastD.content.slice(0, 60) + '…' : lastD.content)}</p>
+        </div>
+        <span class="d-chev">${I.chev}</span>
+      </div>` : `
+      <p style="font-size:13px;color:var(--ink-2);line-height:1.7">不赶时间的话，写几句话给今天的自己吧。</p>`}
+      <div style="height:12px"></div>
+      <div style="display:flex;gap:10px">
+        <button class="btn small ghost" data-act="diary-new" style="flex:1">${lastD ? '写新日记' : '写一篇日记'}</button>
+        ${lastD ? `<button class="btn small ghost" data-act="goto-diary" style="flex:1">查看全部</button>` : ''}
+      </div>
+    </div>`;
+
   return `
   <div class="page">
     <div class="greet-row">
@@ -497,6 +539,8 @@ function vHome() {
       <ul class="missions" style="list-style:none">${missionsHtml}</ul>
     </div>
 
+    ${diaryCard}
+
     ${teaser ? `
     <div class="card">
       <div class="card-title"><h3>屿说 · 今日洞察</h3><span style="font-size:22px">🧭</span></div>
@@ -521,11 +565,14 @@ function vHome() {
 /* ============================================================
    记录
    ============================================================ */
-let rec = { mood: null, intensity: 5, triggers: [], note: '' };
+const WEATHERS = ['☀️', '🌤️', '⛅', '🌧️', '🌨️', '🌈'];
+let rec = { mode: 'mood', mood: null, intensity: 5, triggers: [], note: '' };
 let recSaved = null; // 保存成功后，记录页显示成功态
+let diaryDraft = null; // { id|null, weather, mood, title, content }
 
 function vRecord() {
   if (recSaved) return vRecordSaved();
+  if (rec.mode === 'diary') return vDiary();
 
   const sel = rec.mood ? moodById(rec.mood) : null;
   const moodsHtml = MOODS.map(m => `
@@ -546,6 +593,11 @@ function vRecord() {
         <div class="page-title">记录心情</div>
         <div class="page-sub">此刻的你，感觉怎么样？</div>
       </div>
+    </div>
+
+    <div class="seg" style="margin-bottom:14px">
+      <button class="${rec.mode === 'mood' ? 'on' : ''}" data-mode="mood">心情速记</button>
+      <button class="${rec.mode === 'diary' ? 'on' : ''}" data-mode="diary">日记</button>
     </div>
 
     <div class="record-preview${sel ? '' : ' hint'}" id="rec-preview" ${sel ? '' : 'data-act="pick-mood" role="button"'}>
@@ -598,11 +650,14 @@ function vRecordSaved() {
       <p class="so-sub">${low ? '辛苦了。情绪没有对错，你已经迈出了照顾自己的第一步。' : '把这份好心情存下来，低落的时候回来看一看。'}</p>
       <button class="btn" data-act="record-again">再记一条</button>
       <button class="btn ghost" data-act="record-after">${low ? '试试 3 分钟呼吸练习 🌿' : '去关怀中心看看 🌸'}</button>
+      <button class="mini-link" data-act="goto-diary">今天想多说点？写篇日记 →</button>
     </div>
   </div>`;
 }
 
 function bindRecord() {
+  if (rec.mode === 'diary') { bindDiary(); return; }
+  $$('[data-mode]').forEach(b => b.addEventListener('click', () => { rec.mode = b.dataset.mode; route(); }));
   const grid = $('.mood-grid');
   $$('.mood-cell').forEach(b => b.addEventListener('click', () => {
     rec.mood = b.dataset.mood;
@@ -671,6 +726,202 @@ function updateRecordPreview() {
     pv.setAttribute('role', 'button');
     pv.innerHTML = '<span class="big">💭</span><span>先选一个最贴近的心情，再补充细节</span>';
   }
+}
+
+/* ============================================================
+   日记
+   ============================================================ */
+function diarySorted() { return [...S.diary].sort((a, b) => b.ts - a.ts); }
+
+function diaryDateLabel(ts) {
+  const d = new Date(ts);
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const dd = new Date(d); dd.setHours(0, 0, 0, 0);
+  const diff = Math.round((t - dd) / 864e5);
+  if (diff === 0) return '今天';
+  if (diff === 1) return '昨天';
+  return `${d.getMonth() + 1}月${d.getDate()}日 · ${WEEK[d.getDay()]}`;
+}
+
+function vDiary() {
+  if (diaryDraft) return vDiaryEditor();
+  const list = diarySorted();
+  const entriesHtml = list.map(en => {
+    const m = en.mood ? moodById(en.mood) : null;
+    return `
+    <div class="d-entry" data-diary="${en.id}" role="button" aria-label="阅读日记：${esc(en.title || en.content.slice(0, 12))}">
+      <div class="d-date"><b>${diaryDateLabel(en.ts)}</b><span>${fmtClock(en.ts)}</span></div>
+      <div class="d-body">
+        <div class="d-meta">${en.weather}${m ? ` ${m.emoji} ${m.name}` : ''}</div>
+        ${en.title ? `<h4>${esc(en.title)}</h4>` : ''}
+        <p>${esc(en.content.length > 60 ? en.content.slice(0, 60) + '…' : en.content)}</p>
+      </div>
+      <span class="d-chev">${I.chev}</span>
+    </div>`;
+  }).join('');
+
+  return `
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <div class="page-title">我的日记</div>
+        <div class="page-sub">${list.length ? `共 ${list.length} 篇 · 文字也是安放情绪的地方` : '给每一天留几行字'}</div>
+      </div>
+    </div>
+
+    <div class="seg" style="margin-bottom:14px">
+      <button class="${rec.mode === 'mood' ? 'on' : ''}" data-mode="mood">心情速记</button>
+      <button class="${rec.mode === 'diary' ? 'on' : ''}" data-mode="diary">日记</button>
+    </div>
+
+    ${list.length ? `
+      <button class="btn" data-act="diary-new">✍️ 写一篇新日记</button>
+      <div style="height:12px"></div>
+      <div class="card" style="padding:4px 18px">${entriesHtml}</div>` : `
+      <div class="empty" style="padding-top:48px">
+        <div class="big">📔</div>
+        <p>还没有日记<br>不必长篇大论，写几句话就很好</p>
+        <button class="btn" data-act="diary-new" style="max-width:260px;margin:16px auto 0">写第一篇日记</button>
+      </div>`}
+  </div>`;
+}
+
+function vDiaryEditor() {
+  const ed = diaryDraft;
+  const now = new Date();
+  return `
+  <div class="page">
+    <div class="page-head" style="align-items:center">
+      <button class="back-btn" data-act="diary-back" aria-label="返回">← 返回</button>
+      <div style="text-align:center;flex:1">
+        <div class="page-title" style="font-size:19px">${ed.id ? '编辑日记' : '写日记'}</div>
+        <div class="page-sub">${now.getMonth() + 1}月${now.getDate()}日 · ${WEEK[now.getDay()]}</div>
+      </div>
+      <span style="width:56px"></span>
+    </div>
+
+    <div class="card">
+      <div class="field" style="margin-top:0">
+        <h4>今天的天气</h4>
+        <div class="weather-row">
+          ${WEATHERS.map(w => `<button class="w-chip ${ed.weather === w ? 'on' : ''}" data-w="${w}" aria-pressed="${ed.weather === w}">${w}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="field">
+        <h4>此刻的心情（可选）</h4>
+        <div class="d-mood-row">
+          ${MOODS.map(m => `<button class="dm ${ed.mood === m.id ? 'on' : ''}" data-dm="${m.id}" style="${ed.mood === m.id ? `--mc:${m.color};--ms:${m.soft}` : ''}" aria-label="${m.name}">${m.emoji}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="field">
+        <h4>标题（可选）</h4>
+        <input type="text" class="tinput" id="d-title" maxlength="30" value="${esc(ed.title)}" placeholder="给今天起个标题">
+      </div>
+
+      <div class="field">
+        <h4>正文</h4>
+        <textarea class="tinput" id="d-content" style="min-height:220px" placeholder="今天发生了什么？此刻在想什么？写给自己就好……">${esc(ed.content)}</textarea>
+      </div>
+    </div>
+
+    <div style="height:10px"></div>
+    <div class="sticky-save">
+      <button class="btn" id="diary-save">${ed.id ? '保存修改' : '保存日记'}</button>
+      ${ed.id ? '<button class="btn ghost" id="diary-delete" style="margin-top:10px">删除这篇日记</button>' : ''}
+    </div>
+  </div>`;
+}
+
+function bindDiary() {
+  $$('[data-mode]').forEach(b => b.addEventListener('click', () => { rec.mode = b.dataset.mode; route(); }));
+
+  if (diaryDraft) {
+    $$('[data-w]').forEach(b => b.addEventListener('click', () => {
+      diaryDraft.weather = b.dataset.w;
+      $$('[data-w]').forEach(c => c.classList.toggle('on', c.dataset.w === diaryDraft.weather));
+    }));
+    $$('[data-dm]').forEach(b => b.addEventListener('click', () => {
+      diaryDraft.mood = diaryDraft.mood === b.dataset.dm ? null : b.dataset.dm;
+      const m = diaryDraft.mood ? moodById(diaryDraft.mood) : null;
+      $$('[data-dm]').forEach(c => {
+        const on = c.dataset.dm === diaryDraft.mood;
+        c.classList.toggle('on', on);
+        if (on && m) { c.style.setProperty('--mc', m.color); c.style.setProperty('--ms', m.soft); }
+      });
+    }));
+    const ti = $('#d-title');
+    if (ti) ti.addEventListener('input', () => { diaryDraft.title = ti.value; });
+    const ct = $('#d-content');
+    if (ct) ct.addEventListener('input', () => { diaryDraft.content = ct.value; });
+    const sv = $('#diary-save');
+    if (sv) sv.addEventListener('click', () => {
+      if (!diaryDraft.content.trim()) {
+        toast('写下点什么吧，哪怕一句也好', '📔');
+        if (ct) { ct.classList.remove('shake'); void ct.offsetWidth; ct.classList.add('shake'); if (ct.focus) ct.focus(); }
+        return;
+      }
+      if (diaryDraft.id) {
+        const en = S.diary.find(x => x.id === diaryDraft.id);
+        if (en) Object.assign(en, { weather: diaryDraft.weather, mood: diaryDraft.mood, title: diaryDraft.title.trim(), content: diaryDraft.content.trim() });
+        toast('日记已更新', '📔');
+      } else {
+        S.diary.push({ id: 'd' + Date.now(), ts: Date.now(), weather: diaryDraft.weather, mood: diaryDraft.mood, title: diaryDraft.title.trim(), content: diaryDraft.content.trim() });
+        toast('日记已保存', '📔');
+      }
+      save();
+      diaryDraft = null;
+      route();
+    });
+    const del = $('#diary-delete');
+    if (del) del.addEventListener('click', () => {
+      openModal(`
+        <div class="dialog">
+          <div class="d-emoji">🗑️</div>
+          <h3>删除这篇日记？</h3>
+          <p>删除后无法恢复。</p>
+          <button class="btn danger" id="d-del-ok">确认删除</button>
+          <button class="btn ghost" id="d-del-no">再想想</button>
+        </div>`, '', true);
+      $('#d-del-ok').addEventListener('click', () => {
+        S.diary = S.diary.filter(x => x.id !== diaryDraft.id);
+        save(); closeTop(); diaryDraft = null; route();
+        toast('日记已删除', '🧹');
+      });
+      $('#d-del-no').addEventListener('click', closeTop);
+    });
+  }
+}
+
+function openDiarySheet(id) {
+  const en = S.diary.find(x => x.id === id);
+  if (!en) return;
+  const m = en.mood ? moodById(en.mood) : null;
+  openModal(`
+    <div class="sheet">
+      <div class="sheet-grip"></div>
+      <div class="sheet-head">
+        <div class="d-sheet-date">${diaryDateLabel(en.ts)} · ${fmtClock(en.ts)} · ${en.weather}${m ? ` ${m.emoji} ${m.name}` : ''}</div>
+        <h2 style="margin-top:6px">${esc(en.title || '无题')}</h2>
+        <button class="cancel-x" data-close>${I.x}</button>
+      </div>
+      <div class="d-sheet-content">${esc(en.content).replace(/\n/g, '<br>')}</div>
+      <div style="height:14px"></div>
+      <button class="btn ghost" id="d-edit">✏️ 编辑这篇日记</button>
+      <button class="btn ghost" id="d-del" style="margin-top:10px;color:#D9574A">删除</button>
+    </div>`);
+  $$('.overlay [data-close]').forEach(b => b.addEventListener('click', closeTop));
+  $('#d-edit').addEventListener('click', () => {
+    closeTop();
+    diaryDraft = { id: en.id, weather: en.weather, mood: en.mood, title: en.title, content: en.content };
+    route();
+  });
+  $('#d-del').addEventListener('click', () => {
+    S.diary = S.diary.filter(x => x.id !== id);
+    save(); closeTop(); route();
+    toast('日记已删除', '🧹');
+  });
 }
 
 /* ============================================================
@@ -948,6 +1199,7 @@ function bindCare() {
 function vProfile() {
   const stats = [
     { v: S.records.length, k: '心情记录' },
+    { v: S.diary.length, k: '日记篇数' },
     { v: streakDays(), k: '连续天数' },
     { v: S.care.sessions.filter(s => s.type === 'exercise').length + (S.care.sessions.filter(s => s.type === 'breathe').length) + (S.care.sessions.filter(s => s.type === 'meditate').length), k: '关怀次数' },
     { v: Math.round(S.care.sessions.filter(s => s.type === 'meditate').reduce((a, s) => a + (s.dur || 0), 0)), k: '冥想分钟' },
@@ -966,7 +1218,7 @@ function vProfile() {
     </div>
 
     <div style="height:14px"></div>
-    <div class="stat-row" style="grid-template-columns:repeat(4,1fr)">
+    <div class="stat-row" style="grid-template-columns:repeat(5,1fr);gap:8px">
       ${stats.map(s => `<div class="stat" style="padding:12px 6px"><div class="v" style="font-size:17px">${s.v}</div><div class="k">${s.k}</div></div>`).join('')}
     </div>
 
@@ -1104,83 +1356,126 @@ function noiseBuffer(ac, type = 'white') {
 
 function buildScene(id, ac, dest) {
   const out = [];
+  const mkSrc = type => {
+    const s = ac.createBufferSource();
+    s.buffer = noiseBuffer(ac, type);
+    s.loop = true;
+    s.start();
+    out.push(s);
+    return s;
+  };
+
   if (id === 'rain') {
-    const src = ac.createBufferSource(); src.buffer = noiseBuffer(ac, 'white'); src.loop = true;
-    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
-    const g = ac.createGain(); g.gain.value = 0.5;
-    const lfo = ac.createOscillator(); lfo.frequency.value = 0.18;
-    const lg = ac.createGain(); lg.gain.value = 0.16;
-    lfo.connect(lg); lg.connect(g.gain);
-    src.connect(f); f.connect(g); g.connect(dest);
-    src.start(); lfo.start();
-    out.push(src, lfo);
+    // 雨声 = 底色沙沙声（粉噪，高通 300 + 低通 5200）+ 随机雨滴「滴答」
+    const hiss = mkSrc('pink');
+    const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300; out.push(hp);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200; out.push(lp);
+    const g = ac.createGain(); g.gain.value = 0.16; out.push(g);
+    hiss.connect(hp); hp.connect(lp); lp.connect(g); g.connect(dest);
+    const drop = () => {
+      const t = ac.currentTime + Math.random() * 0.12;
+      const o = ac.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(800 + Math.random() * 3200, t);
+      o.frequency.exponentialRampToValueAtTime(380, t + 0.085);
+      const og = ac.createGain();
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.exponentialRampToValueAtTime(0.025 + Math.random() * 0.05, t + 0.012);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      o.connect(og); og.connect(dest);
+      o.start(t); o.stop(t + 0.12);
+      out.push(o, og);
+    };
+    drop(); drop();
+    sceneTimer = setInterval(drop, 130);
   }
+
   if (id === 'ocean') {
-    const src = ac.createBufferSource(); src.buffer = noiseBuffer(ac, 'brown'); src.loop = true;
-    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 480;
-    const g = ac.createGain(); g.gain.value = 0.55;
-    const lfo = ac.createOscillator(); lfo.frequency.value = 0.09;
-    const lg = ac.createGain(); lg.gain.value = 0.32;
+    // 海浪 = 缓慢起伏的棕噪浪涌 + 与浪头同步的白色浪花
+    const swell = mkSrc('brown');
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 520; out.push(f);
+    const g = ac.createGain(); g.gain.value = 0.42; out.push(g);
+    const lfo = ac.createOscillator(); lfo.frequency.value = 0.08; out.push(lfo);
+    const lg = ac.createGain(); lg.gain.value = 0.2; out.push(lg);
     lfo.connect(lg); lg.connect(g.gain);
-    src.connect(f); f.connect(g); g.connect(dest);
-    src.start(); lfo.start();
-    out.push(src, lfo);
+    swell.connect(f); f.connect(g); g.connect(dest);
+    const foam = mkSrc('white');
+    const ff = ac.createBiquadFilter(); ff.type = 'lowpass'; ff.frequency.value = 1500; out.push(ff);
+    const fg = ac.createGain(); fg.gain.value = 0.12; out.push(fg);
+    const flg = ac.createGain(); flg.gain.value = 0.1; out.push(flg);
+    lfo.connect(flg); flg.connect(fg.gain);
+    foam.connect(ff); ff.connect(fg); fg.connect(dest);
+    lfo.start();
   }
+
   if (id === 'wind') {
-    const src = ac.createBufferSource(); src.buffer = noiseBuffer(ac, 'pink'); src.loop = true;
-    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 0.6;
-    const g = ac.createGain(); g.gain.value = 0.35;
-    const lfo = ac.createOscillator(); lfo.frequency.value = 0.07;
-    const lg = ac.createGain(); lg.gain.value = 140;
-    lfo.connect(lg); lg.connect(f.frequency);
-    src.connect(f); f.connect(g); g.connect(dest);
-    src.start(); lfo.start();
-    out.push(src, lfo);
+    // 林间微风 = 粉噪带通滤波，频率与音量双重缓慢摆动，形成「一阵一阵」的阵风感
+    const src = mkSrc('pink');
+    const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 160; out.push(hp);
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 500; bp.Q.value = 0.8; out.push(bp);
+    const g = ac.createGain(); g.gain.value = 0.3; out.push(g);
+    const lfoF = ac.createOscillator(); lfoF.frequency.value = 0.11; out.push(lfoF);
+    const lfg = ac.createGain(); lfg.gain.value = 220; out.push(lfg);
+    lfoF.connect(lfg); lfg.connect(bp.frequency);
+    const lfoG = ac.createOscillator(); lfoG.frequency.value = 0.17; out.push(lfoG);
+    const lgg = ac.createGain(); lgg.gain.value = 0.13; out.push(lgg);
+    lfoG.connect(lgg); lgg.connect(g.gain);
+    src.connect(hp); hp.connect(bp); bp.connect(g); g.connect(dest);
+    lfoF.start(); lfoG.start();
   }
+
   if (id === 'white') {
-    const src = ac.createBufferSource(); src.buffer = noiseBuffer(ac, 'white'); src.loop = true;
-    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 8000;
-    const g = ac.createGain(); g.gain.value = 0.22;
+    // 白噪音 = 纯净的「嘘——」声，均匀无起伏
+    const src = mkSrc('white');
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 8500; out.push(f);
+    const g = ac.createGain(); g.gain.value = 0.26; out.push(g);
     src.connect(f); f.connect(g); g.connect(dest);
-    src.start();
-    out.push(src);
   }
+
   if (id === 'piano') {
+    // 舒缓琴音 = 柔和和弦长音（Am-F-G-C 循环）+ 五声音阶琶音 + 回声
+    const delay = ac.createDelay(2); delay.delayTime.value = 0.42; out.push(delay);
+    const fb = ac.createGain(); fb.gain.value = 0.34; out.push(fb);
+    const wet = ac.createGain(); wet.gain.value = 0.35; out.push(wet);
+    delay.connect(fb); fb.connect(delay);
+    delay.connect(wet); wet.connect(dest);
+    const bus = ac.createGain(); bus.gain.value = 0.9; out.push(bus);
+    bus.connect(dest); bus.connect(delay);
     const chords = [
       [220.00, 261.63, 329.63, 392.00],   // Am
       [174.61, 220.00, 261.63, 349.23],   // F
       [196.00, 246.94, 293.66, 392.00],   // G
       [130.81, 196.00, 261.63, 329.63],   // C
     ];
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50];
     let ci = 0;
-    const playChord = () => {
-      const chord = chords[ci % chords.length]; ci++;
-      chord.forEach(fq => {
+    const chord = () => {
+      chords[ci % 4].forEach(fq => {
         const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = fq;
         const og = ac.createGain();
         og.gain.setValueAtTime(0.0001, ac.currentTime);
-        og.gain.linearRampToValueAtTime(0.045, ac.currentTime + 1.8);
-        og.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 9.5);
-        o.connect(og); og.connect(dest);
-        o.start(); o.stop(ac.currentTime + 10);
-        out.push(o);
+        og.gain.linearRampToValueAtTime(0.06, ac.currentTime + 1.6);
+        og.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 9.2);
+        o.connect(og); og.connect(bus);
+        o.start(); o.stop(ac.currentTime + 9.5);
+        out.push(o, og);
       });
-      // 偶尔一两个高音点缀
-      if (Math.random() < 0.6) {
-        const fq = [523.25, 587.33, 659.25, 783.99][Math.floor(Math.random() * 4)];
-        const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = fq;
-        const og = ac.createGain();
-        const t = ac.currentTime + Math.random() * 4;
-        og.gain.setValueAtTime(0.0001, t);
-        og.gain.linearRampToValueAtTime(0.025, t + 0.4);
-        og.gain.linearRampToValueAtTime(0.0001, t + 3.5);
-        o.connect(og); og.connect(dest);
-        o.start(t); o.stop(t + 4);
-        out.push(o);
-      }
+      ci++;
     };
-    playChord();
-    sceneTimer = setInterval(playChord, 8000);
+    const note = () => {
+      const fq = scale[Math.floor(Math.random() * scale.length)];
+      const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = fq;
+      const og = ac.createGain();
+      og.gain.setValueAtTime(0.0001, ac.currentTime);
+      og.gain.linearRampToValueAtTime(0.05, ac.currentTime + 0.05);
+      og.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 2.4);
+      o.connect(og); og.connect(bus);
+      o.start(); o.stop(ac.currentTime + 2.6);
+      out.push(o, og);
+    };
+    chord();
+    sceneTimer = setInterval(chord, 8000);
+    const noteTimer = setInterval(note, 1600);
+    out.push({ stop: () => clearInterval(noteTimer) });
   }
   return out;
 }
@@ -1488,6 +1783,16 @@ document.addEventListener('click', e => {
     if (m && m.valence < 3) openBreathPlayer(3);
     else location.hash = '#/care';
   }
+  if (act === 'goto-diary') {
+    rec.mode = 'diary'; recSaved = null;
+    if (currentTab() === 'record') route(); else location.hash = '#/record';
+  }
+  if (act === 'diary-new') {
+    diaryDraft = { id: null, weather: '☀️', mood: null, title: '', content: '' };
+    rec.mode = 'diary'; recSaved = null;
+    if (currentTab() === 'record') route(); else location.hash = '#/record';
+  }
+  if (act === 'diary-back') { diaryDraft = null; route(); }
   if (act === 'edit-name') {
     openModal(`
       <div class="sheet">
@@ -1513,7 +1818,7 @@ document.addEventListener('click', e => {
     route();
   }
   if (act === 'clear-demo') {
-    S.records = []; S.demo = false; save(); route(); toast('示例数据已清除', '🧹');
+    S.records = []; S.diary = []; S.demo = false; save(); route(); toast('示例数据已清除', '🧹');
   }
   if (act === 'export') {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
@@ -1533,7 +1838,7 @@ document.addEventListener('click', e => {
         <button class="btn ghost" id="cancel-clear">再想想</button>
       </div>`, '', true);
     $('#confirm-clear').addEventListener('click', () => {
-      S.records = []; S.care = { days: {}, sessions: [] }; S.demo = false; save(); closeTop(); route(); toast('已清空全部数据', '🧹');
+      S.records = []; S.diary = []; S.care = { days: {}, sessions: [] }; S.demo = false; save(); closeTop(); route(); toast('已清空全部数据', '🧹');
     });
     $('#cancel-clear').addEventListener('click', closeTop);
   }
@@ -1559,6 +1864,9 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('click', e => {
+  // 日记条目（首页 / 日记列表通用）：点击打开阅读面板
+  const de = e.target.closest('[data-diary]');
+  if (de) { openDiarySheet(de.dataset.diary); return; }
   // 「去做 →」按钮：打开对应的应用内功能；与勾选互不干扰
   const go = e.target.closest('[data-mgo]');
   if (go) {
