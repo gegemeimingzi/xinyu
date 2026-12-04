@@ -72,6 +72,9 @@ const MISSIONS = [
   { id: 'stretch', text: '做一组肩颈拉伸',         icon: '🧘' },
 ];
 
+// 任务与应用内功能的映射：有映射才显示「去做 →」按钮
+const MISSION_ACTIONS = { breathe: 'breathe', walk: 'walk', music: 'scene', record: 'record', stretch: 'stretch' };
+
 const MEDITATIONS = [
   {
     id: 'morning', name: '晨间唤醒', dur: 5, icon: '🌅', desc: '用专注开启新的一天',
@@ -430,21 +433,21 @@ function vHome() {
     const r = today[today.length - 1];
     const m = moodById(r.mood);
     hero = `
-      <div class="hero">
+      <div class="hero tappable" data-act="goto-record" role="button" aria-label="再记一条心情">
         <div class="h-label">今日心情 · ${fmtClock(r.ts)} 记录</div>
         <div class="h-mood">${m.emoji}</div>
         <h2>今天，你感到${m.name}</h2>
         ${r.note ? `<div class="h-note">“${esc(r.note)}”</div>` : ''}
-        <div class="h-actions"><button class="btn" data-act="goto-record">再记一条</button></div>
+        <div class="h-actions"><span class="btn">再记一条</span></div>
       </div>`;
   } else {
     hero = `
-      <div class="hero">
+      <div class="hero tappable" data-act="goto-record" role="button" aria-label="记录此刻的心情">
         <div class="h-label">今日心情</div>
         <div class="h-mood">🌤️</div>
         <h2>今天过得怎么样？</h2>
         <div class="h-note">花 30 秒记录此刻的心情，给情绪一个安放的地方。</div>
-        <div class="h-actions"><button class="btn" data-act="goto-record">记录此刻的心情</button></div>
+        <div class="h-actions"><span class="btn">记录此刻的心情</span></div>
       </div>`;
   }
 
@@ -458,7 +461,8 @@ function vHome() {
     <li class="${done.includes(m.id) ? 'done' : ''}" data-mission="${m.id}">
       <span class="m-icon">${m.icon}</span>
       <span class="m-text">${m.text}</span>
-      <span class="m-check">${I.check}</span>
+      ${MISSION_ACTIONS[m.id] ? `<button class="m-go" data-mgo="${m.id}" aria-label="去做：${m.text}">${I.chev}</button>` : ''}
+      <span class="m-check" role="checkbox" aria-checked="${done.includes(m.id)}">${I.check}</span>
     </li>`).join('');
 
   const teaser = insightsFor(S.records)[3] || insightsFor(S.records)[0];
@@ -476,10 +480,10 @@ function vHome() {
     <div style="height:16px"></div>
     ${hero}
 
-    <div class="card">
+    <div class="card tappable" data-act="goto-insights" role="button" aria-label="查看心情详细分析">
       <div class="card-title">
         <h3>本周心情</h3>
-        <span class="more" data-act="goto-insights">详细分析 ${I.chev}</span>
+        <span class="more">详细分析 ${I.chev}</span>
       </div>
       ${sparkVals.length ? trendChart(spark, 320, 64, { mini: true }) : '<div class="empty" style="padding:14px"><p>记录第一条心情后，这里会出现你的心情曲线</p></div>'}
       ${sparkAvg != null ? `<div style="text-align:center;font-size:12px;color:var(--ink-2);margin-top:8px">近 7 天平均心情 <b style="color:${heatColor(sparkAvg)}">${sparkAvg.toFixed(1)}</b> / 5</div>` : ''}
@@ -518,8 +522,11 @@ function vHome() {
    记录
    ============================================================ */
 let rec = { mood: null, intensity: 5, triggers: [], note: '' };
+let recSaved = null; // 保存成功后，记录页显示成功态
 
 function vRecord() {
+  if (recSaved) return vRecordSaved();
+
   const sel = rec.mood ? moodById(rec.mood) : null;
   const moodsHtml = MOODS.map(m => `
     <button class="mood-cell ${rec.mood === m.id ? 'sel' : ''}" data-mood="${m.id}"
@@ -528,7 +535,7 @@ function vRecord() {
     </button>`).join('');
 
   const trigHtml = TRIGGERS.map(t => `
-    <button class="chip ${rec.triggers.includes(t.id) ? 'on' : ''}" data-trig="${t.id}">${t.icon} ${t.name}</button>`).join('');
+    <button class="chip ${rec.triggers.includes(t.id) ? 'on' : ''}" data-trig="${t.id}" aria-pressed="${rec.triggers.includes(t.id)}">${t.icon} ${t.name}</button>`).join('');
 
   const intLabel = rec.intensity <= 3 ? '一点点' : rec.intensity <= 7 ? '有点强烈' : '非常强烈';
 
@@ -541,12 +548,12 @@ function vRecord() {
       </div>
     </div>
 
-    ${sel ? `
-    <div class="record-preview">
-      <span class="big">${sel.emoji}</span>
-      <span>此刻的你感到 <b>${sel.name}</b>${rec.triggers.length ? ` · 与 <b>${rec.triggers.map(t => trigById(t).name).join('、')}</b> 有关` : ''}</span>
+    <div class="record-preview${sel ? '' : ' hint'}" id="rec-preview" ${sel ? '' : 'data-act="pick-mood" role="button"'}>
+      <span class="big">${sel ? sel.emoji : '💭'}</span>
+      <span>${sel
+        ? `此刻的你感到 <b>${sel.name}</b>${rec.triggers.length ? ` · 与 <b>${rec.triggers.map(t => trigById(t).name).join('、')}</b> 有关` : ''}`
+        : '先选一个最贴近的心情，再补充细节'}</span>
     </div>
-    <div style="height:14px"></div>` : ''}
 
     <div class="card">
       <div class="field" style="margin-top:0"><h4>选择最贴近的心情</h4></div>
@@ -561,7 +568,7 @@ function vRecord() {
       </div>
 
       <div class="field">
-        <h4>是什么触发了它？（可多选）</h4>
+        <h4>是什么触发了它？（可多选）<span id="trig-count" style="color:var(--accent);font-weight:600">${rec.triggers.length ? ` · 已选 ${rec.triggers.length}` : ''}</span></h4>
         <div class="triggers">${trigHtml}</div>
       </div>
 
@@ -571,23 +578,50 @@ function vRecord() {
       </div>
     </div>
 
-    <div style="height:14px"></div>
-    <button class="btn" id="save-record" ${rec.mood ? '' : 'disabled style="opacity:.45;box-shadow:none"'}>
-      ${rec.mood ? '保存此刻的心情' : '先选择一个心情'}
-    </button>
-    <p style="text-align:center;font-size:11.5px;color:var(--ink-3);margin-top:12px">🔒 数据仅保存在你的设备本地</p>
+    <div style="height:10px"></div>
+    <p style="text-align:center;font-size:11.5px;color:var(--ink-3);margin:0 0 2px">🔒 数据仅保存在你的设备本地</p>
+    <div class="sticky-save">
+      <button class="btn" id="save-record">保存此刻的心情</button>
+    </div>
+  </div>`;
+}
+
+function vRecordSaved() {
+  const m = recSaved;
+  const low = m.valence < 3;
+  return `
+  <div class="page">
+    <div class="save-ok">
+      <div class="so-emoji">${m.emoji}</div>
+      <h2>已为你收藏此刻</h2>
+      <p>${m.note ? `“${esc(m.note)}”` : '谢谢你愿意看见自己的情绪。'}</p>
+      <p class="so-sub">${low ? '辛苦了。情绪没有对错，你已经迈出了照顾自己的第一步。' : '把这份好心情存下来，低落的时候回来看一看。'}</p>
+      <button class="btn" data-act="record-again">再记一条</button>
+      <button class="btn ghost" data-act="record-after">${low ? '试试 3 分钟呼吸练习 🌿' : '去关怀中心看看 🌸'}</button>
+    </div>
   </div>`;
 }
 
 function bindRecord() {
+  const grid = $('.mood-grid');
   $$('.mood-cell').forEach(b => b.addEventListener('click', () => {
     rec.mood = b.dataset.mood;
-    route();
+    const m = moodById(rec.mood);
+    $$('.mood-cell').forEach(c => {
+      const on = c.dataset.mood === rec.mood;
+      c.classList.toggle('sel', on);
+      if (on) { c.style.setProperty('--mc', m.color); c.style.setProperty('--ms', m.soft); }
+    });
+    updateRecordPreview();
   }));
   $$('[data-trig]').forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.trig;
     rec.triggers = rec.triggers.includes(id) ? rec.triggers.filter(t => t !== id) : [...rec.triggers, id];
-    route();
+    b.classList.toggle('on', rec.triggers.includes(id));
+    b.setAttribute('aria-pressed', rec.triggers.includes(id));
+    updateRecordPreview();
+    const tc = $('#trig-count');
+    if (tc) tc.textContent = rec.triggers.length ? ` · 已选 ${rec.triggers.length}` : '';
   }));
   const range = $('#intensity');
   if (range) range.addEventListener('input', () => {
@@ -599,7 +633,15 @@ function bindRecord() {
   if (note) note.addEventListener('input', () => { rec.note = note.value; });
   const saveBtn = $('#save-record');
   if (saveBtn) saveBtn.addEventListener('click', () => {
-    if (!rec.mood) return;
+    if (!rec.mood) {
+      // 温和引导：不报错，把用户带回第一步
+      toast('先选一个心情吧', '💭');
+      if (grid) {
+        grid.classList.remove('shake'); void grid.offsetWidth; grid.classList.add('shake');
+        if (grid.scrollIntoView) grid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
     const m = moodById(rec.mood);
     S.records.push({ ts: Date.now(), mood: rec.mood, valence: m.valence, intensity: rec.intensity, triggers: [...rec.triggers], note: rec.note.trim() });
     // 自动完成今日「记录心情」关怀任务
@@ -607,27 +649,28 @@ function bindRecord() {
     if (!S.care.days[todayKey()].done.includes('record')) S.care.days[todayKey()].done.push('record');
     save();
     rec = { mood: null, intensity: 5, triggers: [], note: '' };
+    recSaved = m;
     confetti();
-    afterSave(m);
+    toast('已为你收藏此刻', m.emoji);
+    route();
   });
 }
 
-function afterSave(m) {
-  const low = m.valence < 3;
-  openModal(`
-    <div class="dialog" style="position:relative">
-      <div class="d-emoji">${m.emoji}</div>
-      <h3>已为你收藏此刻</h3>
-      <p>${low ? '辛苦了。情绪没有对错，你愿意看见它，就已经迈出了照顾自己的第一步。' : '真好。把这份好心情存下来，低落的时候回来看一看。'}</p>
-      <button class="btn" id="after-close">${low ? '好的，知道了' : '收下这份开心'}</button>
-      <button class="btn ghost" data-after="suggest">${low ? '帮我放松一下 🌿' : '去关怀中心看看 🌸'}</button>
-    </div>`, '', true);
-  $('#after-close').addEventListener('click', () => { closeTop(); route(); });
-  $('[data-after="suggest"]').addEventListener('click', () => {
-    closeTop();
-    if (low) openBreathPlayer(3);
-    else location.hash = '#/care';
-  });
+function updateRecordPreview() {
+  const pv = $('#rec-preview');
+  if (!pv) return;
+  const sel = rec.mood ? moodById(rec.mood) : null;
+  if (sel) {
+    pv.classList.remove('hint');
+    pv.removeAttribute('data-act');
+    pv.removeAttribute('role');
+    pv.innerHTML = `<span class="big">${sel.emoji}</span><span>此刻的你感到 <b>${sel.name}</b>${rec.triggers.length ? ` · 与 <b>${rec.triggers.map(t => trigById(t).name).join('、')}</b> 有关` : ''}</span>`;
+  } else {
+    pv.classList.add('hint');
+    pv.setAttribute('data-act', 'pick-mood');
+    pv.setAttribute('role', 'button');
+    pv.innerHTML = '<span class="big">💭</span><span>先选一个最贴近的心情，再补充细节</span>';
+  }
 }
 
 /* ============================================================
@@ -890,14 +933,12 @@ function bindCare() {
       <div class="dialog" style="position:relative">
         <div class="d-emoji">🎵</div>
         <h3>${esc(c.dataset.q)}</h3>
-        <p>打开你常用的音乐平台，搜索这个主题。<br>听 10 分钟，留意身体是否放松了一些。</p>
+        <p>在音乐平台搜索这个主题，听 10 分钟，留意身体是否放松了一些。</p>
         <button class="btn" id="open-163">在网易云音乐中搜索</button>
-        <button class="btn ghost" id="open-qq">在 QQ 音乐中搜索</button>
-        <button class="btn ghost" data-close style="margin-top:10px">先不去了</button>
+        <button class="mini-link" id="open-qq">改用 QQ 音乐搜索 →</button>
       </div>`, '', true);
     $('#open-163').addEventListener('click', () => window.open(`https://music.163.com/#/search/m/?s=${q}`, '_blank'));
     $('#open-qq').addEventListener('click', () => window.open(`https://y.qq.com/n/ryqq/search?w=${q}`, '_blank'));
-    $$('.overlay [data-close]').forEach(b => b.addEventListener('click', closeTop));
   }));
 }
 
@@ -918,10 +959,10 @@ function vProfile() {
 
     <div class="profile-top">
       <div class="avatar" data-act="avatar">${esc(S.avatar)}<span class="edit-dot">✎</span></div>
-      <div style="flex:1">
-        <h2>${esc(S.name || '小屿的朋友')}</h2>
-        <p>与心屿相识的第 ${Math.max(streakDays(), 1)} 天 · 照顾好自己就是最重要的事</p>
-      </div>
+      <button class="p-info" data-act="edit-name" aria-label="修改昵称">
+        <h2>${esc(S.name || '小屿的朋友')} <span class="p-edit">✎</span></h2>
+        <p>与心屿相识的第 ${Math.max(streakDays(), 1)} 天 · 点击修改昵称</p>
+      </button>
     </div>
 
     <div style="height:14px"></div>
@@ -1150,6 +1191,7 @@ function toggleScene(id) {
     stopScene();
     activeScene = null;
     route();
+    nowPlayingPill();
     return;
   }
   stopScene();
@@ -1157,11 +1199,58 @@ function toggleScene(id) {
   sceneNodes = buildScene(id, ac, dest);
   activeScene = id;
   route();
+  nowPlayingPill();
   toast(`正在播放 · ${SCENES.find(s => s.id === id).name}`, SCENES.find(s => s.id === id).icon);
 }
 function stopScene() {
   if (sceneTimer) { clearInterval(sceneTimer); sceneTimer = null; }
   if (sceneNodes) { sceneNodes.forEach(n => { try { n.stop && n.stop(); n.disconnect && n.disconnect(); } catch (e) { /* ignore */ } }); sceneNodes = null; }
+  nowPlayingPill();
+}
+
+/* 全局「正在播放」悬浮胶囊：随时能知道声音从哪来、怎么关 */
+function nowPlayingPill() {
+  let el = $('#nowplaying');
+  if (!activeScene || player) { if (el) el.remove(); return; }
+  const s = SCENES.find(x => x.id === activeScene);
+  if (!el) {
+    el = document.createElement('button');
+    el.id = 'nowplaying';
+    el.className = 'nowplaying';
+    el.setAttribute('aria-label', '停止播放声音场景');
+    el.addEventListener('click', () => {
+      activeScene = null; // 先清状态，stopScene 内部的胶囊刷新才会移除它
+      stopScene();
+      route();
+    });
+    $('#app').appendChild(el);
+  }
+  el.innerHTML = `<span class="np-ic">${s.icon}</span><span>${s.name}播放中</span><span class="np-stop">■ 停止</span>`;
+}
+
+/* 声音场景选择器（首页快捷入口）：点一个场景立即播放并收起 */
+function openScenePicker() {
+  openModal(`
+    <div class="sheet">
+      <div class="sheet-grip"></div>
+      <div class="sheet-head">
+        <h2>声音场景</h2>
+        <div class="sub">选一个场景，声音立即开始（本地合成，无需联网）</div>
+        <button class="cancel-x" data-close>${I.x}</button>
+      </div>
+      <div class="scene-grid">
+        ${SCENES.map(s => `
+          <button class="scene ${activeScene === s.id ? 'playing' : ''}" data-pick="${s.id}">
+            <div class="s-ic">${s.icon}</div><span>${s.name}</span>
+            ${activeScene === s.id ? '<div class="eq"><i></i><i></i><i></i><i></i></div>' : ''}
+          </button>`).join('')}
+      </div>
+    </div>`);
+  $$('.overlay [data-close]').forEach(b => b.addEventListener('click', closeTop));
+  $$('[data-pick]').forEach(b => b.addEventListener('click', () => {
+    closeTop();
+    toggleScene(b.dataset.pick);
+  }));
 }
 
 /* ============================================================
@@ -1325,6 +1414,7 @@ function endPlayer(completed = false) {
   const dur = player ? (wasBreath ? player.mins : player.med.dur) : 0;
   const type = wasBreath ? 'breathe' : 'meditate';
   player = null;
+  activeScene = null; // 播放器接管音频，结束后不复活旧的场景状态
   stopScene();
   $('#modal-root').innerHTML = '';
   if (completed) {
@@ -1345,43 +1435,21 @@ function endPlayer(completed = false) {
 }
 
 /* ============================================================
-   引导页
+   引导页（单屏：零学习成本，一次点击即可开始）
    ============================================================ */
-let obStep = 0;
-const OB = [
-  { emoji: '🏝️', title: '欢迎来到心屿', text: '一个安静的小岛，收藏你的每一种情绪。<br>这里不评判，只陪伴。' },
-  { emoji: '📝', title: '记录，是关照的开始', text: '每天 30 秒，为心情拍一张照片。<br>看见它，它就不再独自发酵。' },
-  { emoji: '🧭', title: '慢慢了解自己', text: '趋势、诱因、洞察……心屿会陪你把情绪的模式一点点看清楚。' },
-];
-
 function openOnboarding() {
-  obStep = 0;
   const ov = openModal(`
     <div class="onb">
       <div class="ob-illu">
         <span class="orbit"></span><span class="orbit o2"></span>
-        <span id="ob-emoji">${OB[0].emoji}</span>
+        <span>🏝️</span>
       </div>
-      <h2 id="ob-title">${OB[0].title}</h2>
-      <p id="ob-text">${OB[0].text}</p>
-      <div id="ob-extra"></div>
-      <div class="dots" id="ob-dots">${OB.map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div>
-      <button class="btn" id="ob-next">下一步</button>
-      <button class="skip" id="ob-skip">跳过引导</button>
+      <h2>欢迎来到心屿</h2>
+      <p>记录心情 · 发现模式 · 温柔地照顾自己<br>所有数据只保存在你的设备里</p>
+      <input type="text" class="tinput" id="ob-name" maxlength="12" placeholder="怎么称呼你？（可跳过）">
+      <button class="btn" id="ob-start">开始使用</button>
     </div>`, '', true);
-  $('#ob-next').addEventListener('click', () => {
-    obStep++;
-    if (obStep >= OB.length) { finishOnboarding(); return; }
-    $('#ob-emoji').textContent = OB[obStep].emoji;
-    $('#ob-title').textContent = OB[obStep].title;
-    $('#ob-text').innerHTML = OB[obStep].text;
-    $$('#ob-dots i').forEach((d, i) => d.classList.toggle('on', i === obStep));
-    $('#ob-next').textContent = obStep === OB.length - 1 ? '开始使用' : '下一步';
-    if (obStep === OB.length - 1) {
-      $('#ob-extra').innerHTML = `<input type="text" class="tinput" id="ob-name" maxlength="12" placeholder="怎么称呼你？（可跳过）">`;
-    }
-  });
-  $('#ob-skip').addEventListener('click', finishOnboarding);
+  $('#ob-start').addEventListener('click', finishOnboarding);
   ov.addEventListener('click', e => { if (e.target === ov) finishOnboarding(); }); // 点背景关闭 = 完成引导
 }
 function finishOnboarding() {
@@ -1405,8 +1473,41 @@ document.addEventListener('click', e => {
   if (act === 'goto-care') location.hash = '#/care';
   if (act === 'breath') openBreathPlayer(3);
   if (act === 'med') openMedPlayer(MEDITATIONS[0]);
-  if (act === 'scene') location.hash = '#/care';
+  if (act === 'scene') openScenePicker();
   if (act === 'walk') openExerciseSheet(EXERCISES.find(x => x.id === 'walk'));
+  if (act === 'pick-mood') {
+    const grid = $('.mood-grid');
+    if (grid) {
+      grid.classList.remove('shake'); void grid.offsetWidth; grid.classList.add('shake');
+      if (grid.scrollIntoView) grid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+  if (act === 'record-again') { recSaved = null; route(); }
+  if (act === 'record-after') {
+    const m = recSaved; recSaved = null;
+    if (m && m.valence < 3) openBreathPlayer(3);
+    else location.hash = '#/care';
+  }
+  if (act === 'edit-name') {
+    openModal(`
+      <div class="sheet">
+        <div class="sheet-grip"></div>
+        <div class="sheet-head">
+          <h2>修改昵称</h2>
+          <div class="sub">心屿会用它来问候你</div>
+          <button class="cancel-x" data-close>${I.x}</button>
+        </div>
+        <input type="text" class="tinput" id="name-input" maxlength="12" value="${esc(S.name)}" placeholder="怎么称呼你？">
+        <div style="height:16px"></div>
+        <button class="btn" id="name-save">保存</button>
+      </div>`);
+    $$('.overlay [data-close]').forEach(b => b.addEventListener('click', closeTop));
+    $('#name-save').addEventListener('click', () => {
+      S.name = $('#name-input').value.trim();
+      save(); closeTop(); route();
+      toast('昵称已更新', '✏️');
+    });
+  }
   if (act === 'seed-demo') {
     if (!S.records.length) { seedDemo(); toast('已载入 21 天示例数据', '🧪'); }
     route();
@@ -1458,27 +1559,37 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('click', e => {
-  const mi = e.target.closest('[data-mission]');
-  if (mi) {
-    const id = mi.dataset.mission;
-    if (!S.care.days[todayKey()]) S.care.days[todayKey()] = { done: [] };
-    const done = S.care.days[todayKey()].done;
-    const nowDone = done.includes(id);
-    if (nowDone) {
-      S.care.days[todayKey()].done = done.filter(d => d !== id);
-      mi.classList.remove('done');
-    } else {
-      done.push(id);
-      mi.classList.add('done');
-      toast('完成一件小事，真棒', '🌱');
-      if (id === 'breathe') openBreathPlayer(3);
-      if (id === 'record') setTimeout(() => { location.hash = '#/record'; }, 450);
-      if (id === 'walk') openExerciseSheet(EXERCISES.find(x => x.id === 'walk'));
-    }
-    save();
-    const cardTitle = mi.closest('.card')?.querySelector('.card-title .badge');
-    if (cardTitle) cardTitle.textContent = `${done.length}/3`;
+  // 「去做 →」按钮：打开对应的应用内功能；与勾选互不干扰
+  const go = e.target.closest('[data-mgo]');
+  if (go) {
+    const act = MISSION_ACTIONS[go.dataset.mgo];
+    if (act === 'breathe') openBreathPlayer(3);
+    if (act === 'record') location.hash = '#/record';
+    if (act === 'walk') openExerciseSheet(EXERCISES.find(x => x.id === 'walk'));
+    if (act === 'stretch') openExerciseSheet(EXERCISES.find(x => x.id === 'stretch'));
+    if (act === 'scene') openScenePicker();
+    return;
   }
+  // 勾选/取消勾选：只切换完成状态，不弹任何东西
+  const mi = e.target.closest('[data-mission]');
+  if (!mi || e.target.closest('.m-go')) return;
+  const id = mi.dataset.mission;
+  if (!S.care.days[todayKey()]) S.care.days[todayKey()] = { done: [] };
+  const done = S.care.days[todayKey()].done;
+  const nowDone = done.includes(id);
+  if (nowDone) {
+    S.care.days[todayKey()].done = done.filter(d => d !== id);
+    mi.classList.remove('done');
+    mi.querySelector('.m-check')?.setAttribute('aria-checked', 'false');
+  } else {
+    done.push(id);
+    mi.classList.add('done');
+    mi.querySelector('.m-check')?.setAttribute('aria-checked', 'true');
+    toast('完成一件小事，真棒', '🌱');
+  }
+  save();
+  const cardTitle = mi.closest('.card')?.querySelector('.card-title .badge');
+  if (cardTitle) cardTitle.textContent = `${done.length}/3`;
 });
 
 function boot() {
