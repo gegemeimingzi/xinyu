@@ -402,3 +402,33 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;heigh
 .p-info h2{font-size:20px;font-weight:800;display:flex;align-items:center;gap:8px}
 .p-info p{font-size:12.5px;color:var(--ink-2);margin-top:3px}
 .p-edit{font-size:14px;color:var(--ink-3);font-weight:400}
+
+/* ============ 日记 ============ */
+.d-entry{display:flex;align-items:center;gap:12px;padding:13px 0;cursor:pointer}
+.d-entry+.d-entry{border-top:1px dashed var(--line)}
+.d-entry .d-date{width:52px;flex-shrink:0;text-align:center}
+.d-entry .d-date b{display:block;font-size:12.5px;font-weight:800}
+.d-entry .d-date span{display:block;font-size:10.5px;color:var(--ink-3);margin-top:2px}
+.d-entry .d-body{flex:1;min-width:0}
+.d-entry .d-body h4{font-size:14px;font-weight:700;margin:2px 0 3px}
+.d-entry .d-body p{font-size:12px;color:var(--ink-2);line-height:1.55;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.d-entry .d-meta{font-size:11px;color:var(--ink-3)}
+.d-entry .d-chev{color:var(--ink-3);flex-shrink:0}
+.d-entry .d-chev svg{width:15px;height:15px}
+.d-entry:active{transform:scale(.99)}
+
+.weather-row{display:flex;gap:9px}
+.w-chip{width:44px;height:44px;border-radius:14px;background:var(--card-2);font-size:21px;display:grid;place-items:center;border:1.5px solid transparent;transition:all .16s}
+.w-chip.on{background:#fff;border-color:var(--accent);box-shadow:0 4px 12px rgba(240,121,92,.18);transform:scale(1.06)}
+
+.d-mood-row{display:flex;flex-wrap:wrap;gap:8px}
+.dm{width:40px;height:40px;border-radius:13px;background:#fff;border:1.5px solid var(--line);font-size:20px;display:grid;place-items:center;transition:all .16s}
+.dm.on{border-color:var(--mc,#F0795C);background:var(--ms,#FFF0EA);transform:scale(1.08)}
+
+.back-btn{padding:8px 2px;font-size:14px;font-weight:600;color:var(--ink-2);flex-shrink:0}
+
+.d-sheet-date{font-size:12px;color:var(--ink-2);font-weight:600}
+.d-sheet-content{font-size:14.5px;line-height:1.9;color:var(--ink);white-space:pre-wrap;word-break:break-word;padding:4px 0 8px}
+
+/* 通用抖动反馈 */
+.shake{animation:shake .45s ease}
