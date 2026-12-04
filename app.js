@@ -1339,15 +1339,16 @@ function noiseBuffer(ac, type = 'white') {
   const len = ac.sampleRate * 2;
   const buf = ac.createBuffer(1, len, ac.sampleRate);
   const data = buf.getChannelData(0);
-  let last = 0;
+  let last = 0, b0 = 0, b1 = 0, b2 = 0;
   for (let i = 0; i < len; i++) {
     const w = Math.random() * 2 - 1;
     if (type === 'brown') { last = (last + 0.02 * w) / 1.02; data[i] = last * 3.5; }
     else if (type === 'pink') {
-      const b0 = 0.99765 * last + 0.099046 * w;
-      const b1 = 0.963 * last + 0.2965164 * w;
-      data[i] = (b0 + b1 + 0.111 * w) * 0.9;
-      last = data[i];
+      // 标准 Paul Kellet 三状态粉红噪声（1/f 频谱，输出约 ±0.7）
+      b0 = 0.99765 * b0 + 0.0990460 * w;
+      b1 = 0.96300 * b1 + 0.2965164 * w;
+      b2 = 0.57000 * b2 + 1.0526913 * w;
+      data[i] = (b0 + b1 + b2 + w * 0.1848) * 0.11;
     }
     else data[i] = w;
   }
@@ -1370,19 +1371,19 @@ function buildScene(id, ac, dest) {
     const hiss = mkSrc('pink');
     const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300; out.push(hp);
     const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200; out.push(lp);
-    const g = ac.createGain(); g.gain.value = 0.16; out.push(g);
+    const g = ac.createGain(); g.gain.value = 0.34; out.push(g);
     hiss.connect(hp); hp.connect(lp); lp.connect(g); g.connect(dest);
     const drop = () => {
       const t = ac.currentTime + Math.random() * 0.12;
       const o = ac.createOscillator(); o.type = 'sine';
-      o.frequency.setValueAtTime(800 + Math.random() * 3200, t);
-      o.frequency.exponentialRampToValueAtTime(380, t + 0.085);
+      o.frequency.setValueAtTime(900 + Math.random() * 3000, t);
+      o.frequency.exponentialRampToValueAtTime(400, t + 0.09);
       const og = ac.createGain();
       og.gain.setValueAtTime(0.0001, t);
-      og.gain.exponentialRampToValueAtTime(0.025 + Math.random() * 0.05, t + 0.012);
-      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      og.gain.exponentialRampToValueAtTime(0.05 + Math.random() * 0.06, t + 0.014);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
       o.connect(og); og.connect(dest);
-      o.start(t); o.stop(t + 0.12);
+      o.start(t); o.stop(t + 0.13);
       out.push(o, og);
     };
     drop(); drop();
@@ -1412,12 +1413,12 @@ function buildScene(id, ac, dest) {
     const src = mkSrc('pink');
     const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 160; out.push(hp);
     const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 500; bp.Q.value = 0.8; out.push(bp);
-    const g = ac.createGain(); g.gain.value = 0.3; out.push(g);
+    const g = ac.createGain(); g.gain.value = 0.55; out.push(g);
     const lfoF = ac.createOscillator(); lfoF.frequency.value = 0.11; out.push(lfoF);
     const lfg = ac.createGain(); lfg.gain.value = 220; out.push(lfg);
     lfoF.connect(lfg); lfg.connect(bp.frequency);
     const lfoG = ac.createOscillator(); lfoG.frequency.value = 0.17; out.push(lfoG);
-    const lgg = ac.createGain(); lgg.gain.value = 0.13; out.push(lgg);
+    const lgg = ac.createGain(); lgg.gain.value = 0.2; out.push(lgg);
     lfoG.connect(lgg); lgg.connect(g.gain);
     src.connect(hp); hp.connect(bp); bp.connect(g); g.connect(dest);
     lfoF.start(); lfoG.start();
